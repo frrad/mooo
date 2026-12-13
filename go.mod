@@ -7,8 +7,8 @@ require (
 	github.com/rs/zerolog v1.35.1
 	go.mau.fi/util v0.11.1
 	go.mongodb.org/mongo-driver/v2 v2.10.1
-	golang.org/x/sys v0.50.0
-	golang.org/x/text v0.44.0
+	golang.org/x/sys v0.51.0
+	golang.org/x/text v0.45.0
 	gopkg.in/yaml.v3 v3.0.1
 	maunium.net/go/mautrix v0.33.0
 )
