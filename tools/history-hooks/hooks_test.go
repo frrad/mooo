@@ -125,7 +125,7 @@ func TestPaginationHTTPHook(t *testing.T) {
 		}
 	}
 	require(hit(false), http.StatusUnauthorized, 0)
-	require(hit(true), http.StatusNotFound, 0) // capability gate
+	require(hit(true), http.StatusNoContent, 0) // mautrix permits requests without batch sending
 	mx.Capabilities.BatchSending = true
 	cfg.Backfill.Queue.Manual = false
 	require(hit(true), http.StatusNotFound, 0) // manual gate

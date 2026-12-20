@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/rs/zerolog"
+	"go.mau.fi/util/l10n"
 
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
@@ -175,12 +176,12 @@ var errAdminOnly = bridgev2.RespError{
 
 func (kc *KakaoConnector) GetLoginFlows() []bridgev2.LoginFlow {
 	return []bridgev2.LoginFlow{{
-		Name:        "Import profile",
-		Description: "Adopt an operator-created, already-authorized Kakao profile from the bridge's profile directory.",
+		Name:        l10n.Unlocalized("Import profile"),
+		Description: l10n.Unlocalized("Adopt an operator-created, already-authorized Kakao profile from the bridge's profile directory."),
 		ID:          flowImportProfile,
 	}, {
-		Name:        "QR login",
-		Description: "Authorize a new client-owned Kakao secondary-device profile with a QR code.",
+		Name:        l10n.Unlocalized("QR login"),
+		Description: l10n.Unlocalized("Authorize a new client-owned Kakao secondary-device profile with a QR code."),
 		ID:          flowQR,
 	}}
 }
@@ -559,7 +560,7 @@ func (l *qrLogin) Wait(ctx context.Context) (*bridgev2.LoginStep, error) {
 						return nil, fmt.Errorf("connector: save QR login: %w", err)
 					}
 					go login.Client.Connect(login.Log.WithContext(context.Background()))
-					return &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeComplete, StepID: "com.github.frrad.mooo.qr.complete", Instructions: "Authorized the Kakao profile.", CompleteParams: &bridgev2.LoginCompleteParams{UserLoginID: login.ID, UserLogin: login}}, nil
+					return &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeComplete, StepID: "com.github.frrad.mooo.qr.complete", Instructions: l10n.Unlocalized("Authorized the Kakao profile."), CompleteParams: &bridgev2.LoginCompleteParams{UserLoginID: login.ID, UserLogin: login}}, nil
 				}
 			}
 			step, err := complete(ctx, userID)
@@ -648,7 +649,7 @@ func (l *qrLogin) qrDeadline() time.Time {
 }
 
 func qrDeviceAuthStep(code string) *bridgev2.LoginStep {
-	return &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeDisplayAndWait, StepID: "com.github.frrad.mooo.qr.device-auth", Instructions: "Confirm the displayed code on the primary Kakao device.", DisplayAndWaitParams: &bridgev2.LoginDisplayAndWaitParams{Type: bridgev2.LoginDisplayTypeCode, Data: code, CanCancel: true}}
+	return &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeDisplayAndWait, StepID: "com.github.frrad.mooo.qr.device-auth", Instructions: l10n.Unlocalized("Confirm the displayed code on the primary Kakao device."), DisplayAndWaitParams: &bridgev2.LoginDisplayAndWaitParams{Type: bridgev2.LoginDisplayTypeCode, Data: code, CanCancel: true}}
 }
 
 func validDeviceAuthCode(code string) bool {
@@ -732,7 +733,7 @@ func (l *qrLogin) cancelRemote(ctx context.Context) bool {
 }
 
 func qrDisplayStep(data string) *bridgev2.LoginStep {
-	return &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeDisplayAndWait, StepID: "com.github.frrad.mooo.qr", Instructions: "Scan this QR code with KakaoTalk on your phone: open the scanner from the search icon at the top right, or from the More tab.", DisplayAndWaitParams: &bridgev2.LoginDisplayAndWaitParams{Type: bridgev2.LoginDisplayTypeQR, Data: data, CanCancel: true}}
+	return &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeDisplayAndWait, StepID: "com.github.frrad.mooo.qr", Instructions: l10n.Unlocalized("Scan this QR code with KakaoTalk on your phone: open the scanner from the search icon at the top right, or from the More tab."), DisplayAndWaitParams: &bridgev2.LoginDisplayAndWaitParams{Type: bridgev2.LoginDisplayTypeQR, Data: data, CanCancel: true}}
 }
 
 func newQRProfileName() (string, error) {
@@ -792,12 +793,12 @@ func (l *importProfileLogin) Start(ctx context.Context) (*bridgev2.LoginStep, er
 	return &bridgev2.LoginStep{
 		Type:         bridgev2.LoginStepTypeUserInput,
 		StepID:       "com.github.frrad.mooo.import.profile",
-		Instructions: "Enter the name of an authorized profile in the bridge's profile directory.",
+		Instructions: l10n.Unlocalized("Enter the name of an authorized profile in the bridge's profile directory."),
 		UserInputParams: &bridgev2.LoginUserInputParams{
 			Fields: []bridgev2.LoginInputDataField{{
 				Type:    bridgev2.LoginInputFieldTypeUsername,
 				ID:      profileField,
-				Name:    "Profile name",
+				Name:    l10n.Unlocalized("Profile name"),
 				Pattern: profileNamePattern.String(),
 			}},
 		},
@@ -832,7 +833,7 @@ func (l *importProfileLogin) SubmitUserInput(ctx context.Context, input map[stri
 	return &bridgev2.LoginStep{
 		Type:         bridgev2.LoginStepTypeComplete,
 		StepID:       "com.github.frrad.mooo.import.complete",
-		Instructions: "Imported the Kakao profile.",
+		Instructions: l10n.Unlocalized("Imported the Kakao profile."),
 		CompleteParams: &bridgev2.LoginCompleteParams{
 			UserLoginID: login.ID,
 			UserLogin:   login,

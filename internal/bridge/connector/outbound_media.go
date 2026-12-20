@@ -2,7 +2,7 @@ package connector
 
 import (
 	"context"
-	"encoding/json"
+	json "encoding/json/v2"
 	"errors"
 	"io"
 	"time"
@@ -196,7 +196,7 @@ func (kc *KakaoClient) sendMatrixGallery(ctx context.Context, c outboundAPI, int
 	if evt == nil {
 		return nil, certainRefusal(media.ErrInvalidAlbum, "The album contains invalid data; it was not sent.")
 	}
-	data, err := evt.Content.MarshalJSON()
+	data, err := json.Marshal(&evt.Content)
 	var gallery matrixGalleryContent
 	if err != nil || json.Unmarshal(data, &gallery) != nil {
 		return nil, certainRefusal(media.ErrInvalidAlbum, "The album contains invalid data; it was not sent.")

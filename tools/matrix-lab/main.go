@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"flag"
 	"fmt"
@@ -280,7 +281,7 @@ func (l labClient) decrypt(ctx context.Context, o options) error {
 		return errExpectedFile
 	}
 	var expected expectedMessage
-	if json.Unmarshal(expectedData, &expected) != nil || expected.Body == "" || (expected.EventType != "m.sticker" && expected.Type == "") {
+	if jsonv2.Unmarshal(expectedData, &expected) != nil || expected.Body == "" || (expected.EventType != "m.sticker" && expected.Type == "") {
 		return errExpectedJSON
 	}
 	if decrypted.RoomID != l.room || !matchesExpected(decrypted, expected) {
@@ -583,7 +584,7 @@ func authenticate(ctx context.Context, cli *mautrix.Client, o options) error {
 }
 
 func parseEncryptedEvent(data []byte, evt *event.Event) error {
-	if err := json.Unmarshal(data, evt); err != nil {
+	if err := jsonv2.Unmarshal(data, evt); err != nil {
 		return err
 	}
 	if evt.Type != event.EventEncrypted {
