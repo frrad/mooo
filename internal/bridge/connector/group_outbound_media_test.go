@@ -3,7 +3,7 @@ package connector
 import (
 	"bytes"
 	"context"
-	json "encoding/json/v2"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"

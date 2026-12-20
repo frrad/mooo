@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"github.com/frrad/mooo/internal/continuity"
@@ -131,7 +130,7 @@ func (s *provisionMatrixSink) RoundTrip(r *http.Request) (*http.Response, error)
 	}
 	if strings.HasSuffix(r.URL.Path, "/batch_send") {
 		var req mautrix.ReqBeeperBatchSend
-		if err := jsonv2.UnmarshalRead(r.Body, &req); err != nil {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			return nil, err
 		}
 		s.batches++
@@ -185,9 +184,6 @@ func TestAuthenticatedHistoryHookActualCacheAndLostBatchRestart(t *testing.T) {
 		br, raw := newFrameworkBridge(t, frameworkOpts{path: dbPath, matrix: mx, network: network, config: &cfg.Bridge, commands: commands.NewProcessor})
 		br.Config.Backfill = cfg.Backfill
 		br.BackgroundCtx = t.Context()
-		br.ExternallyManagedDB = true
-		stopBridge := sync.OnceFunc(br.Stop)
-		t.Cleanup(stopBridge)
 		mx.Capabilities.BatchSending = true
 		mx.AS.HTTPClient.Transport = sink
 		mx.Bot.DefaultHTTPRetries = 0
@@ -242,7 +238,6 @@ func TestAuthenticatedHistoryHookActualCacheAndLostBatchRestart(t *testing.T) {
 			}
 		}
 		mx.Provisioning.Init()
-		go br.RunBackfillQueue()
 		hit := func(auth bool) *httptest.ResponseRecorder {
 			req := httptest.NewRequest(http.MethodPost, "/_matrix/provision/v3/backfill/!room:test?user_id=@owner:test", nil)
 			if auth {
@@ -321,7 +316,7 @@ func TestAuthenticatedHistoryHookActualCacheAndLostBatchRestart(t *testing.T) {
 		if err != nil || !found || len(checkpoint.ReadWatermarks) != 0 || checkpoint.CommittedMax(testChatID) != 0 {
 			t.Fatal("history changed read/live cursor", checkpoint, found, err)
 		}
-		stopBridge()
+		loaded.BridgeState.Destroy()
 		if err = raw.RawDB.Close(); err != nil {
 			t.Fatal(err)
 		}

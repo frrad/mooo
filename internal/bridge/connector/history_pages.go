@@ -14,7 +14,6 @@ import (
 	"github.com/frrad/mooo/internal/protocol/chatmeta"
 	"github.com/frrad/mooo/internal/protocol/events"
 	"github.com/frrad/mooo/internal/protocol/syncmsg"
-	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
@@ -55,7 +54,7 @@ func (kc *KakaoClient) FetchMessages(ctx context.Context, params bridgev2.FetchM
 		return nil, client.ErrProtocol
 	}
 	if !params.Forward && !kc.login.Bridge.Matrix.GetCapabilities().BatchSending {
-		return nil, mautrix.MUnrecognized.WithMessage("Homeserver does not support batch sending historical messages")
+		return nil, errors.New("connector: historical timeline insertion requires batch sending")
 	}
 	ctx = context.WithValue(ctx, historyResourceOwnerKey{}, kc)
 	chatID, err := parseChatID(params.Portal.ID)
