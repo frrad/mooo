@@ -38,6 +38,8 @@ type source struct {
 }
 
 func (*source) IsLoggedIn() bool { return true }
+func (*source) Disconnect()      {}
+
 func (s *source) FetchMessages(_ context.Context, p bridgev2.FetchMessagesParams) (*bridgev2.FetchMessagesResponse, error) {
 	s.calls.Add(1)
 	s.params <- p
@@ -86,6 +88,8 @@ func TestPaginationHTTPHook(t *testing.T) {
 	mx.AS.HTTPClient.Transport = blocked
 	br.Config.Backfill = cfg.Backfill
 	br.BackgroundCtx = ctx
+	br.ExternallyManagedDB = true
+	t.Cleanup(br.Stop)
 	if err = br.DB.Upgrade(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +101,6 @@ func TestPaginationHTTPHook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(login.BridgeState.Destroy)
 	key := networkid.PortalKey{ID: "synthetic-room", Receiver: login.ID}
 	portal, err := br.GetPortalByKey(ctx, key)
 	if err != nil {
@@ -130,6 +133,7 @@ func TestPaginationHTTPHook(t *testing.T) {
 	cfg.Backfill.Queue.Manual = false
 	require(hit(true), http.StatusNotFound, 0) // manual gate
 	cfg.Backfill.Queue.Manual = true
+	go br.RunBackfillQueue()
 	require(hit(true), http.StatusNoContent, 0) // no task
 	if err = br.DB.BackfillTask.EnsureExists(ctx, key, login.ID); err != nil {
 		t.Fatal(err)
