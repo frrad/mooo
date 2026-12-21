@@ -6,6 +6,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/png"
 	"io"
@@ -129,7 +130,6 @@ func TestMultiPhotoRejectsMisalignedAndUnsafeArrays(t *testing.T) {
 		},
 		func(a map[string]any) { a["sl"] = []int64{MaxImageBytes + 1, 141} },
 		func(a map[string]any) { a["csl"] = []string{"bad", "bad"} },
-		func(a map[string]any) { a["hl"] = []int{4097, 64} },
 		func(a map[string]any) { a["mtl"] = []string{"application/octet-stream", "image/png"} },
 	} {
 		a := albumFixture(t)
@@ -137,6 +137,55 @@ func TestMultiPhotoRejectsMisalignedAndUnsafeArrays(t *testing.T) {
 		if _, err := DecodeMultiPhotoMessage(decodeEnvelope(t, albumBody(t, a))); err != ErrInvalidMessage {
 			t.Fatal("malformed album accepted")
 		}
+	}
+}
+
+func TestMultiPhotoAcceptsFullResolutionAlbum(t *testing.T) {
+	a := albumFixture(t)
+	for _, key := range []string{"kl", "imageUrls", "thumbnailUrls"} {
+		items := a[key].([]any)
+		a[key] = append(items, items...)
+	}
+	a["wl"] = []int32{4284, 4284, 4284, 4284}
+	a["hl"] = []int32{5712, 5712, 5712, 5712}
+	a["sl"] = []int64{4 << 20, 5 << 20, 6 << 20, 5 << 20}
+	a["mtl"] = []string{"image/jpg", "image/jpg", "image/jpg", "image/jpg"}
+	a["cmtl"] = []string{"", "", "", ""}
+	delete(a, "csl")
+
+	got, err := DecodeMultiPhotoMessage(decodeEnvelope(t, albumBody(t, a)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Photos) != 4 {
+		t.Fatalf("photos = %d, want 4", len(got.Photos))
+	}
+	for i, photo := range got.Photos {
+		if photo.Width != 4284 || photo.Height != 5712 {
+			t.Fatalf("photo %d dimensions = %d × %d, want 4284 × 5712", i, photo.Width, photo.Height)
+		}
+	}
+}
+
+func TestMultiPhotoRejectsOutOfBoundsDimensions(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		width, height int
+	}{
+		{name: "zero width", width: 0, height: 64},
+		{name: "side limit", width: 1, height: 8193},
+		{name: "pixel limit", width: 4097, height: 8192},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := albumFixture(t)
+			a["wl"] = []int{64, tc.width}
+			a["hl"] = []int{64, tc.height}
+			_, err := DecodeMultiPhotoMessage(decodeEnvelope(t, albumBody(t, a)))
+			var invalid *InvalidMessageError
+			if !errors.As(err, &invalid) || invalid.Reason != "dimensions" {
+				t.Fatalf("decode error = %v, want dimensions", err)
+			}
+		})
 	}
 }
 
@@ -169,23 +218,35 @@ func TestMultiPhotoCommentsAreBoundedAndAligned(t *testing.T) {
 }
 
 func TestAlbumDownloadBoundsActualCanvas(t *testing.T) {
-	var out bytes.Buffer
-	if png.Encode(&out, image.NewRGBA(image.Rect(0, 0, 4097, 1))) != nil {
-		t.Fatal("PNG encoding failed")
-	}
-	data := out.Bytes()
-	sum := sha1.Sum(data)
-	client := &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(data)), Request: r}, nil
-	})}
-	for _, tc := range []struct{ name, checksum string }{
-		{name: "with checksum", checksum: hex.EncodeToString(sum[:])},
-		{name: "without checksum"},
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		wantErr       error
+	}{
+		{name: "full resolution", width: 4284, height: 5712},
+		{name: "side limit", width: 8193, height: 1, wantErr: ErrInvalidAttachment},
+		{name: "pixel limit", width: 8192, height: 4097, wantErr: ErrInvalidAttachment},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			photo := PhotoAttachment{Width: 64, Height: 64, Size: int64(len(data)), Checksum: tc.checksum, MediaType: "image/png", URL: "https://talk.kakaocdn.net/synthetic"}
-			if _, err := DownloadAlbumPhoto(context.Background(), client, photo); err != ErrInvalidAttachment {
-				t.Fatal("oversized actual canvas accepted")
+			var out bytes.Buffer
+			if err := png.Encode(&out, image.NewGray(image.Rect(0, 0, tc.width, tc.height))); err != nil {
+				t.Fatal(err)
+			}
+			data := out.Bytes()
+			sum := sha1.Sum(data)
+			client := &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(data)), Request: r}, nil
+			})}
+			for _, checksum := range []string{"", hex.EncodeToString(sum[:])} {
+				// The advertised size is small even when the image itself is large.
+				photo := PhotoAttachment{Width: 64, Height: 64, Size: int64(len(data)), Checksum: checksum, MediaType: "image/png", URL: "https://talk.kakaocdn.net/synthetic"}
+				got, err := DownloadAlbumPhoto(context.Background(), client, photo)
+				if err != tc.wantErr {
+					t.Fatalf("download error = %v, want %v (with checksum: %t)", err, tc.wantErr, checksum != "")
+				}
+				if err == nil && !bytes.Equal(got, data) {
+					t.Fatal("download did not preserve image bytes")
+				}
 			}
 		})
 	}
