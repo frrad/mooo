@@ -17,22 +17,22 @@ import (
 // Android's six quick reactions (observed on KakaoTalk Android 26.8.2) use
 // the same emoji as the outbound legacy table.
 var miniReactionItemEmoji = map[string]string{
-	"1200509_029": "❤️",
-	"1200509_021": "👍",
-	"1200509_037": "✅",
+	"1200282_025": "😆",
 	"1200509_001": "😆",
 	"1200509_002": "😮",
 	"1200509_003": "😢",
+	"1200509_021": "👍",
 	"1200509_028": "🫶",
-	"1200282_025": "😆",
+	"1200509_029": "❤️",
+	"1200509_037": "✅",
 }
 
 // miniReactionLabelEmoji maps exact Korean display labels for incoming mini
 // reactions to approximate Unicode emoji. Original mini item identities are
 // preserved and outbound support is not inferred from this table.
 var miniReactionLabelEmoji = map[string]string{
-	"웃픔":  "😂",
 	"엄지척": "👍",
+	"웃픔":  "😂",
 }
 
 // Mini attribution has no revision field. Require exact agreement with the

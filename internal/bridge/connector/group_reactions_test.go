@@ -101,8 +101,8 @@ func TestObservedMiniReactionItemsUseEmoji(t *testing.T) {
 		label  string
 		emoji  string
 	}{
-		{itemID: "1200509_028", label: "손하트", emoji: "🫶"},
 		{itemID: "1200282_025", label: "웃음", emoji: "😆"},
+		{itemID: "1200509_028", label: "손하트", emoji: "🫶"},
 	} {
 		t.Run(tc.itemID, func(t *testing.T) {
 			change := events.ReactionChanged{Items: []events.ReactionItem{
