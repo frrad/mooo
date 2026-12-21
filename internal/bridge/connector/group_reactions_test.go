@@ -164,6 +164,54 @@ func TestObservedBasicReactionPickerItemsUseEmoji(t *testing.T) {
 	}
 }
 
+func TestMiniReactionLabelFallbackAndItemPrecedence(t *testing.T) {
+	for label, want := range miniReactionLabelEmoji {
+		t.Run("fallback/"+label, func(t *testing.T) {
+			itemID := "9999999_001"
+			change := events.ReactionChanged{Items: []events.ReactionItem{
+				{Kind: 2, ID: itemID, Count: 1, Alt: map[string]string{"ko": label}},
+			}}
+			details := reactions.DetailsResponse{Details: []reactions.Detail{
+				{Kind: 2, ReactionID: itemID, UserIDs: []int64{testOtherID}},
+			}}
+			users := map[networkid.UserID]*bridgev2.ReactionSyncUser{}
+			if err := addMiniReactionUsers(users, details, change, testSelfID, makeUserLoginID(testSelfID)); err != nil {
+				t.Fatal(err)
+			}
+			got := users[makeUserID(testOtherID)].Reactions[0]
+			if got.Emoji != want || got.EmojiID != networkid.EmojiID("kakao:mini:"+itemID) {
+				t.Fatalf("label %q: got %+v, want %q", label, got, want)
+			}
+		})
+	}
+	// Item-ID mappings must take precedence over generic Korean labels.
+	for _, tc := range []struct {
+		itemID string
+		label  string
+		want   string
+	}{
+		{itemID: "1200509_014", label: "슬픔", want: "😭"},
+		{itemID: "1200509_035", label: "사랑", want: "💔"},
+	} {
+		t.Run("precedence/"+tc.itemID, func(t *testing.T) {
+			change := events.ReactionChanged{Items: []events.ReactionItem{
+				{Kind: 2, ID: tc.itemID, Count: 1, Alt: map[string]string{"ko": tc.label}},
+			}}
+			details := reactions.DetailsResponse{Details: []reactions.Detail{
+				{Kind: 2, ReactionID: tc.itemID, UserIDs: []int64{testOtherID}},
+			}}
+			users := map[networkid.UserID]*bridgev2.ReactionSyncUser{}
+			if err := addMiniReactionUsers(users, details, change, testSelfID, makeUserLoginID(testSelfID)); err != nil {
+				t.Fatal(err)
+			}
+			got := users[makeUserID(testOtherID)].Reactions[0]
+			if got.Emoji != tc.want {
+				t.Fatalf("%s (%s): got %q, want %q", tc.itemID, tc.label, got.Emoji, tc.want)
+			}
+		})
+	}
+}
+
 func TestMiniReactionThumbsUpLabelUsesEmoji(t *testing.T) {
 	// Item 1200281_009 was observed with Matrix label "엄지척"; the logs do
 	// not record which metadata field supplied the label.

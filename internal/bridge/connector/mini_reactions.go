@@ -136,11 +136,36 @@ var miniReactionItemEmoji = map[string]string{
 }
 
 // miniReactionLabelEmoji maps exact Korean display labels for incoming mini
-// reactions to approximate Unicode emoji. Original mini item identities are
-// preserved and outbound support is not inferred from this table.
+// reactions to approximate Unicode emoji when an item ID is not in
+// miniReactionItemEmoji (such as non-basic/Plus character packs). Original
+// mini item identities are preserved and outbound support is not inferred
+// from this table.
 var miniReactionLabelEmoji = map[string]string{
-	"엄지척": "👍",
-	"웃픔":  "😂",
+	"ㅋ":    "😆",
+	"ㅋㅋ":   "😆",
+	"ㅋㅋㅋ":  "😆",
+	"ㅎ":    "😆",
+	"ㅎㅎ":   "😆",
+	"ㅎㅎㅎ":  "😆",
+	"글썽":   "🥺",
+	"기도":   "🙏",
+	"꽃다발":  "💐",
+	"놀라움":  "😮",
+	"박수":   "👏",
+	"반했어":  "😍",
+	"분노":   "😡",
+	"사랑":   "❤️",
+	"손하트":  "🫶",
+	"슬픔":   "😢",
+	"알겠어요": "👌",
+	"엄지내림": "👎",
+	"엄지척":  "👍",
+	"웃음":   "😆",
+	"웃픔":   "😂",
+	"좋아요":  "👍",
+	"체크":   "✅",
+	"축하해":  "🥳",
+	"폭죽":   "🎉",
 }
 
 // Mini attribution has no revision field. Require exact agreement with the
