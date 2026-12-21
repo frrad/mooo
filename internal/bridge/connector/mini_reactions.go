@@ -13,12 +13,11 @@ import (
 	"github.com/frrad/mooo/internal/protocol/reactions"
 )
 
-// miniReactionItemEmoji maps known Kakao mini item IDs to Unicode for Matrix.
+// miniReactionItemEmoji maps Kakao's basic reaction picker pack (1200509,
+// observed via /emoticon/chat/rx/views/reaction-picker) to Unicode for Matrix.
 // Android's six quick reactions (observed on KakaoTalk Android 26.8.2) use
-// the same emoji as the outbound legacy table. Pack 1200509 is Kakao's basic
-// reaction picker set (observed via /emoticon/chat/rx/views/reaction-picker).
+// the same emoji as the outbound legacy table.
 var miniReactionItemEmoji = map[string]string{
-	"1200282_025": "😆",
 	"1200509_001": "😆",
 	"1200509_002": "😮",
 	"1200509_003": "😢",
