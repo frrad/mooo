@@ -127,6 +127,43 @@ func TestObservedMiniReactionItemsUseEmoji(t *testing.T) {
 	}
 }
 
+func TestObservedBasicReactionPickerItemsUseEmoji(t *testing.T) {
+	raw, err := os.ReadFile("../../../research/fixtures/reactions/observed-basic-reaction-picker.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Basic []struct {
+			ItemID  string `json:"item_id"`
+			LabelKO string `json:"label_ko"`
+			Emoji   string `json:"emoji"`
+		} `json:"basic_reactions"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil || len(fixture.Basic) != 114 {
+		t.Fatalf("fixture: err=%v len=%d", err, len(fixture.Basic))
+	}
+	change := events.ReactionChanged{MetadataType: 2, ChatID: testChatID, LogID: 301, Revision: 1}
+	var details reactions.DetailsResponse
+	for i, item := range fixture.Basic {
+		change.Items = append(change.Items, events.ReactionItem{Kind: 2, ID: item.ItemID, Count: 1, Alt: map[string]string{"ko": item.LabelKO}})
+		details.Details = append(details.Details, reactions.Detail{Kind: 2, ReactionID: item.ItemID, UserIDs: []int64{testOtherID + int64(i)}})
+	}
+	users := map[networkid.UserID]*bridgev2.ReactionSyncUser{}
+	if err := addMiniReactionUsers(users, details, change, testSelfID, makeUserLoginID(testSelfID)); err != nil {
+		t.Fatal(err)
+	}
+	for i, item := range fixture.Basic {
+		user := users[makeUserID(testOtherID+int64(i))]
+		if user == nil || len(user.Reactions) != 1 {
+			t.Fatalf("%s: user reactions %+v", item.ItemID, user)
+		}
+		got := user.Reactions[0]
+		if got.Emoji != item.Emoji || got.EmojiID != networkid.EmojiID("kakao:mini:"+item.ItemID) {
+			t.Fatalf("%s (%s): emoji=%q id=%q, want %q", item.ItemID, item.LabelKO, got.Emoji, got.EmojiID, item.Emoji)
+		}
+	}
+}
+
 func TestMiniReactionThumbsUpLabelUsesEmoji(t *testing.T) {
 	// Item 1200281_009 was observed with Matrix label "엄지척"; the logs do
 	// not record which metadata field supplied the label.
