@@ -95,6 +95,38 @@ func TestMiniReactionLaughCryLabelUsesEmoji(t *testing.T) {
 	}
 }
 
+func TestObservedMiniReactionItemsUseEmoji(t *testing.T) {
+	for _, tc := range []struct {
+		itemID string
+		label  string
+		emoji  string
+	}{
+		{itemID: "1200509_028", label: "손하트", emoji: "🫶"},
+		{itemID: "1200282_025", label: "웃음", emoji: "😆"},
+	} {
+		t.Run(tc.itemID, func(t *testing.T) {
+			change := events.ReactionChanged{Items: []events.ReactionItem{
+				{Kind: 2, ID: tc.itemID, Count: 1, Alt: map[string]string{"ko": tc.label}},
+			}}
+			details := reactions.DetailsResponse{Details: []reactions.Detail{
+				{Kind: 2, ReactionID: tc.itemID, UserIDs: []int64{testOtherID}},
+			}}
+			users := map[networkid.UserID]*bridgev2.ReactionSyncUser{}
+			if err := addMiniReactionUsers(users, details, change, testSelfID, makeUserLoginID(testSelfID)); err != nil {
+				t.Fatal(err)
+			}
+			user := users[makeUserID(testOtherID)]
+			if user == nil || len(user.Reactions) != 1 {
+				t.Fatalf("user reactions = %+v, want one reaction", user)
+			}
+			wantID := networkid.EmojiID("kakao:mini:" + tc.itemID)
+			if got := user.Reactions[0]; got.Emoji != tc.emoji || got.EmojiID != wantID {
+				t.Fatalf("reaction = %+v, want emoji %q and ID %q", got, tc.emoji, wantID)
+			}
+		})
+	}
+}
+
 func TestMiniReactionThumbsUpLabelUsesEmoji(t *testing.T) {
 	// Item 1200281_009 was observed with Matrix label "엄지척"; the logs do
 	// not record which metadata field supplied the label.

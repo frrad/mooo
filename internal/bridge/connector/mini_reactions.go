@@ -13,17 +13,18 @@ import (
 	"github.com/frrad/mooo/internal/protocol/reactions"
 )
 
-// quickReactionEmoji maps the mini items behind Android's six quick
-// reactions (observed, KakaoTalk Android 26.8.2) to the emoji the outbound
-// legacy table uses, so Matrix shows the same reaction instead of a
-// localized label.
-var quickReactionEmoji = map[string]string{
+// miniReactionItemEmoji maps known Kakao mini item IDs to Unicode for Matrix.
+// Android's six quick reactions (observed on KakaoTalk Android 26.8.2) use
+// the same emoji as the outbound legacy table.
+var miniReactionItemEmoji = map[string]string{
 	"1200509_029": "❤️",
 	"1200509_021": "👍",
 	"1200509_037": "✅",
 	"1200509_001": "😆",
 	"1200509_002": "😮",
 	"1200509_003": "😢",
+	"1200509_028": "🫶",
+	"1200282_025": "😆",
 }
 
 // miniReactionLabelEmoji maps exact Korean display labels for incoming mini
@@ -77,7 +78,7 @@ func addMiniReactionUsers(users map[networkid.UserID]*bridgev2.ReactionSyncUser,
 		if int64(len(actors)) != item.Count {
 			return errReactionRevision
 		}
-		label := quickReactionEmoji[item.ID]
+		label := miniReactionItemEmoji[item.ID]
 		if label == "" {
 			label = item.Alt["en"]
 		}
