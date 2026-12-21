@@ -16,6 +16,11 @@ import (
 const (
 	MaxAlbumPhotos = 30
 	MaxAlbumBytes  = 64 << 20
+
+	// Bound the canvas while allowing full-resolution phone photos such as
+	// 4284 × 5712. The pixel limit also bounds large square images.
+	maxAlbumPhotoSide   = 8192
+	maxAlbumPhotoPixels = 32 << 20
 )
 
 // MultiPhotoMessage keeps the observed parallel arrays in their original order.
@@ -73,7 +78,10 @@ func DecodeMultiPhotoMessage(env chatlog.Envelope) (MultiPhotoMessage, error) {
 		if a.Checksums != nil {
 			p.Checksum = a.Checksums[i]
 		}
-		if p.Key == "" || len(p.Key) > 512 || p.Width <= 0 || p.Height <= 0 || p.Width > 4096 || p.Height > 4096 || p.Size <= 0 || p.Size > MaxImageBytes || p.Checksum != "" && len(p.Checksum) != 40 || photoFormat(p.MediaType) == "" || validateDownloadURL(p.URL) != nil || validateDownloadURL(p.ThumbnailURL) != nil {
+		if !validAlbumPhotoDimensions(int(p.Width), int(p.Height)) {
+			return MultiPhotoMessage{}, invalidMessage("dimensions")
+		}
+		if p.Key == "" || len(p.Key) > 512 || p.Size <= 0 || p.Size > MaxImageBytes || p.Checksum != "" && len(p.Checksum) != 40 || photoFormat(p.MediaType) == "" || validateDownloadURL(p.URL) != nil || validateDownloadURL(p.ThumbnailURL) != nil {
 			return MultiPhotoMessage{}, ErrInvalidMessage
 		}
 		if _, err := hex.DecodeString(p.Checksum); err != nil {
@@ -89,6 +97,12 @@ func DecodeMultiPhotoMessage(env chatlog.Envelope) (MultiPhotoMessage, error) {
 	return MultiPhotoMessage{ChatID: env.ChatID, LogID: env.LogID, AuthorID: env.AuthorID, SentAt: env.SentAt, Photos: photos, Comments: comments}, nil
 }
 
+func validAlbumPhotoDimensions(width, height int) bool {
+	return width > 0 && height > 0 &&
+		width <= maxAlbumPhotoSide && height <= maxAlbumPhotoSide &&
+		width*height <= maxAlbumPhotoPixels
+}
+
 // DownloadAlbumPhoto additionally bounds the actual image canvas, not just metadata.
 func DownloadAlbumPhoto(ctx context.Context, client *http.Client, photo PhotoAttachment) ([]byte, error) {
 	data, err := DownloadPhoto(ctx, client, photo)
@@ -96,7 +110,7 @@ func DownloadAlbumPhoto(ctx context.Context, client *http.Client, photo PhotoAtt
 		return nil, err
 	}
 	width, height, err := photoSize(data, photoFormat(photo.MediaType))
-	if err != nil || width <= 0 || height <= 0 || width > 4096 || height > 4096 {
+	if err != nil || !validAlbumPhotoDimensions(width, height) {
 		return nil, ErrInvalidAttachment
 	}
 	return data, nil
