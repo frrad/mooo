@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"image/color"
+	"image/gif"
 	"image/jpeg"
 	"io"
 	"net/http"
@@ -568,6 +570,71 @@ func TestAlbumJPEGPartUsesRegisteredMIMEType(t *testing.T) {
 		if part.Content.Info.MimeType != "image/jpeg" {
 			t.Fatalf("album part mime = %q", part.Content.Info.MimeType)
 		}
+	}
+}
+
+func syntheticConnectorGIF(t *testing.T) []byte {
+	t.Helper()
+	palette := color.Palette{color.Black, color.White}
+	frame1 := image.NewPaletted(image.Rect(0, 0, 4, 3), palette)
+	frame2 := image.NewPaletted(image.Rect(0, 0, 4, 3), palette)
+	frame2.SetColorIndex(0, 0, 1)
+	var out bytes.Buffer
+	if err := gif.EncodeAll(&out, &gif.GIF{Image: []*image.Paletted{frame1, frame2}, Delay: []int{10, 10}}); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+func TestGIFPhotoAndAlbumPreserveGIFMIMEType(t *testing.T) {
+	jpegData := syntheticConnectorJPEG(t)
+	gifData := syntheticConnectorGIF(t)
+	oldClient := photoHTTPClient
+	photoHTTPClient = &http.Client{Transport: photoRoundTripper(func(req *http.Request) (*http.Response, error) {
+		body := jpegData
+		if strings.HasSuffix(req.URL.Path, ".gif") {
+			body = gifData
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body)), Request: req}, nil
+	})}
+	t.Cleanup(func() { photoHTTPClient = oldClient })
+
+	portal := &bridgev2.Portal{Portal: &database.Portal{MXID: "!room:test"}}
+	gifAttachment := media.PhotoAttachment{
+		Key: "synthetic.gif", Width: 4, Height: 3, Size: int64(len(gifData)),
+		MediaType: "image/gif", URL: "https://talk.kakaocdn.net/synthetic/a.gif", ThumbnailURL: "https://talk.kakaocdn.net/synthetic/t.gif",
+	}
+	intent := &photoMatrixAPI{}
+	single, err := convertPhoto(context.Background(), portal, intent, events.PhotoMessage{Message: media.PhotoMessage{
+		ChatID: testChatID, LogID: 153, AuthorID: testOtherID, Attachment: gifAttachment,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := single.Parts[0].Content; got.Info.MimeType != "image/gif" || got.FileName != "photo.gif" || !bytes.Equal(intent.uploaded, gifData) {
+		t.Fatalf("single GIF mime=%q filename=%q exact=%v", got.Info.MimeType, got.FileName, bytes.Equal(intent.uploaded, gifData))
+	}
+
+	jpegAttachment := media.PhotoAttachment{
+		Key: "synthetic.jpg", Width: 4, Height: 3, Size: int64(len(jpegData)),
+		MediaType: "image/jpg", URL: "https://talk.kakaocdn.net/synthetic/a.jpg", ThumbnailURL: "https://talk.kakaocdn.net/synthetic/t.jpg",
+	}
+	album := events.MultiPhotoMessage{Message: media.MultiPhotoMessage{
+		ChatID: testChatID, LogID: 154, AuthorID: testOtherID, Photos: []media.PhotoAttachment{jpegAttachment, gifAttachment},
+	}}
+	albumIntent := &photoMatrixAPI{}
+	converted, err := convertAlbum(context.Background(), portal, albumIntent, album, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(converted.Parts) != 2 {
+		t.Fatalf("album parts = %d, want 2", len(converted.Parts))
+	}
+	if p0 := converted.Parts[0].Content; p0.Info.MimeType != "image/jpeg" || p0.FileName != "photo-1.jpg" {
+		t.Fatalf("part 0 mime=%q filename=%q", p0.Info.MimeType, p0.FileName)
+	}
+	if p1 := converted.Parts[1].Content; p1.Info.MimeType != "image/gif" || p1.FileName != "photo-2.gif" || !bytes.Equal(albumIntent.uploaded, gifData) {
+		t.Fatalf("part 1 mime=%q filename=%q exact=%v", p1.Info.MimeType, p1.FileName, bytes.Equal(albumIntent.uploaded, gifData))
 	}
 }
 

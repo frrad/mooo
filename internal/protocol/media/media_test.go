@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/gif"
 	"image/jpeg"
 	"io"
 	"net/http"
@@ -465,5 +466,54 @@ func TestWebPPhotoDecodesAndDownloads(t *testing.T) {
 	mislabeled.MediaType = "image/jpeg"
 	if _, err := DownloadPhoto(t.Context(), serve(data), mislabeled); !errors.Is(err, ErrUnsupportedImage) {
 		t.Fatalf("WebP labeled JPEG err = %v", err)
+	}
+}
+
+func syntheticAnimatedGIF(t *testing.T, width, height int) []byte {
+	t.Helper()
+	palette := color.Palette{color.Black, color.White}
+	frame1 := image.NewPaletted(image.Rect(0, 0, width, height), palette)
+	frame2 := image.NewPaletted(image.Rect(0, 0, width, height), palette)
+	frame2.SetColorIndex(0, 0, 1)
+	var out bytes.Buffer
+	if err := gif.EncodeAll(&out, &gif.GIF{
+		Image: []*image.Paletted{frame1, frame2},
+		Delay: []int{10, 10},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+// Kakao photos may be GIFs. They decode and download preserving exact bytes,
+// and the downloaded bytes must match the advertised type.
+func TestGIFPhotoDecodesAndDownloads(t *testing.T) {
+	data := syntheticAnimatedGIF(t, 4, 3)
+	attachment := fmt.Sprintf(`{"k":"opaque.gif","w":4,"h":3,"s":%d,"cs":"","mt":"image/gif","url":"https://talk.kakaocdn.net/p/file?token=synthetic","thumbnailUrl":"https://talk.kakaocdn.net/p/thumb?token=synthetic","expire":4102444800000}`, len(data))
+	log, _ := bson.Marshal(bson.D{{Key: "type", Value: messagetype.Photo}, {Key: "logId", Value: int64(99)}, {Key: "attachment", Value: attachment}})
+	body, _ := bson.Marshal(bson.D{{Key: "chatId", Value: int64(42)}, {Key: "chatLog", Value: bson.Raw(log)}})
+	message, err := DecodePhotoMessage(decodeEnvelope(t, body))
+	if err != nil {
+		t.Fatalf("decode err = %v", err)
+	}
+	serve := func(data []byte) *http.Client {
+		return &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(data)), Request: req}, nil
+		})}
+	}
+	downloaded, err := DownloadPhoto(t.Context(), serve(data), message.Attachment)
+	if err != nil || !bytes.Equal(downloaded, data) {
+		t.Fatalf("download bytes=%d err=%v", len(downloaded), err)
+	}
+	jpeg := syntheticJPEG(t)
+	mislabeled := message.Attachment
+	mislabeled.Size = int64(len(jpeg))
+	if _, err := DownloadPhoto(t.Context(), serve(jpeg), mislabeled); !errors.Is(err, ErrUnsupportedImage) {
+		t.Fatalf("JPEG labeled GIF err = %v", err)
+	}
+	mislabeled = message.Attachment
+	mislabeled.MediaType = "image/jpeg"
+	if _, err := DownloadPhoto(t.Context(), serve(data), mislabeled); !errors.Is(err, ErrUnsupportedImage) {
+		t.Fatalf("GIF labeled JPEG err = %v", err)
 	}
 }
