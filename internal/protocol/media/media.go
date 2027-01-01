@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
@@ -295,7 +296,7 @@ func DownloadPhoto(ctx context.Context, client *http.Client, attachment PhotoAtt
 
 // photoFormat names the image format of an accepted Kakao photo media type,
 // or returns "" for an unsupported one. Kakao labels JPEG photos "image/jpg";
-// newer clients may send WebP.
+// newer clients may send WebP, and photos or albums may include GIFs.
 func photoFormat(mediaType string) string {
 	switch mediaType {
 	case "image/jpg", "image/jpeg":
@@ -304,6 +305,8 @@ func photoFormat(mediaType string) string {
 		return "png"
 	case "image/webp":
 		return "webp"
+	case "image/gif":
+		return "gif"
 	}
 	return ""
 }

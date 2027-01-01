@@ -594,6 +594,8 @@ func matrixPhotoType(kakaoType string) (ext, mimeType string) {
 		return "png", "image/png"
 	case "image/webp":
 		return "webp", "image/webp"
+	case "image/gif":
+		return "gif", "image/gif"
 	}
 	return "jpg", "image/jpeg"
 }
