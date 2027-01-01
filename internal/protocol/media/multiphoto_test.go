@@ -115,7 +115,7 @@ func TestMultiPhotoRejectsMalformedChecksumLists(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			a := albumFixture(t)
 			a["csl"] = tc.checksums
-			if _, err := DecodeMultiPhotoMessage(decodeEnvelope(t, albumBody(t, a))); err != ErrInvalidMessage {
+			if _, err := DecodeMultiPhotoMessage(decodeEnvelope(t, albumBody(t, a))); !errors.Is(err, ErrInvalidMessage) {
 				t.Fatalf("decode error = %v, want ErrInvalidMessage", err)
 			}
 		})
@@ -134,7 +134,7 @@ func TestMultiPhotoRejectsMisalignedAndUnsafeArrays(t *testing.T) {
 	} {
 		a := albumFixture(t)
 		mutate(a)
-		if _, err := DecodeMultiPhotoMessage(decodeEnvelope(t, albumBody(t, a))); err != ErrInvalidMessage {
+		if _, err := DecodeMultiPhotoMessage(decodeEnvelope(t, albumBody(t, a))); !errors.Is(err, ErrInvalidMessage) {
 			t.Fatal("malformed album accepted")
 		}
 	}
@@ -199,7 +199,7 @@ func TestMultiPhotoDuplicateAttachmentFieldsAreRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = DecodeMultiPhotoMessage(decodeEnvelope(t, body)); err != ErrInvalidMessage {
+	if _, err = DecodeMultiPhotoMessage(decodeEnvelope(t, body)); !errors.Is(err, ErrInvalidMessage) {
 		t.Fatal("duplicate array silently replaced")
 	}
 }
@@ -212,8 +212,126 @@ func TestMultiPhotoCommentsAreBoundedAndAligned(t *testing.T) {
 		t.Fatal("caption lost")
 	}
 	a["cmtl"] = []string{"only one"}
-	if _, err := DecodeMultiPhotoMessage(decodeEnvelope(t, albumBody(t, a))); err != ErrInvalidMessage {
+	if _, err := DecodeMultiPhotoMessage(decodeEnvelope(t, albumBody(t, a))); !errors.Is(err, ErrInvalidMessage) {
 		t.Fatal("misaligned captions accepted")
+	}
+}
+
+// Regression: a received 2-item album containing a JPEG and an animated GIF
+// (without csl) became a malformed_payload: undiagnosed delivery gap.
+func TestMultiPhotoAcceptsMixedJPEGAndGIFAlbum(t *testing.T) {
+	a := albumFixture(t)
+	a["kl"] = []string{"synthetic/one.jpg", "synthetic/two.gif"}
+	a["wl"] = []int32{1052, 654}
+	a["hl"] = []int32{1111, 368}
+	a["mtl"] = []string{"image/jpg", "image/gif"}
+	a["sl"] = []int64{281900, 4152325}
+	a["cmtl"] = []string{"", ""}
+	delete(a, "csl")
+
+	got, err := DecodeMultiPhotoMessage(decodeEnvelope(t, albumBody(t, a)))
+	if err != nil {
+		t.Fatalf("mixed JPEG+GIF album rejected: %v", err)
+	}
+	if len(got.Photos) != 2 || got.Photos[0].MediaType != "image/jpg" || got.Photos[1].MediaType != "image/gif" {
+		t.Fatalf("photos = %+v", got.Photos)
+	}
+
+	gifData := syntheticAnimatedGIF(t, 654, 368)
+	client := &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(gifData)), Request: r}, nil
+	})}
+	gifPhoto := got.Photos[1]
+	gifPhoto.Size = int64(len(gifData))
+	downloaded, err := DownloadAlbumPhoto(context.Background(), client, gifPhoto)
+	if err != nil || !bytes.Equal(downloaded, gifData) {
+		t.Fatalf("GIF album download bytes=%d err=%v", len(downloaded), err)
+	}
+}
+
+// Each rejected album names its failed check, so a delivery gap logs and
+// reports why instead of falling back to "undiagnosed".
+func TestDecodeMultiPhotoMessageReportsReason(t *testing.T) {
+	checkReason := func(t *testing.T, body []byte, want string) {
+		t.Helper()
+		_, err := DecodeMultiPhotoMessage(decodeEnvelope(t, body))
+		var invalid *InvalidMessageError
+		if !errors.Is(err, ErrInvalidMessage) || !errors.As(err, &invalid) || invalid.Reason != want {
+			t.Errorf("err = %v, want %q", err, want)
+		}
+	}
+
+	t.Run("attachment_missing", func(t *testing.T) {
+		body, _ := bson.Marshal(bson.D{{Key: "chatId", Value: int64(42)}, {Key: "chatLog", Value: bson.D{
+			{Key: "logId", Value: int64(99)}, {Key: "type", Value: messagetype.MultiPhoto},
+		}}})
+		checkReason(t, body, "attachment_missing")
+	})
+	t.Run("attachment_type", func(t *testing.T) {
+		body, _ := bson.Marshal(bson.D{{Key: "chatId", Value: int64(42)}, {Key: "chatLog", Value: bson.D{
+			{Key: "logId", Value: int64(99)}, {Key: "type", Value: messagetype.MultiPhoto}, {Key: "attachment", Value: int32(1)},
+		}}})
+		checkReason(t, body, "attachment_type")
+	})
+	t.Run("type", func(t *testing.T) {
+		env := decodeEnvelope(t, albumBody(t, albumFixture(t)))
+		env.Type = messagetype.Photo
+		_, err := DecodeMultiPhotoMessage(env)
+		var invalid *InvalidMessageError
+		if !errors.Is(err, ErrInvalidMessage) || !errors.As(err, &invalid) || invalid.Reason != "type" {
+			t.Errorf("err = %v, want type", err)
+		}
+	})
+	t.Run("log_id_location", func(t *testing.T) {
+		_, err := DecodeMultiPhotoMessage(withoutInnerLogID(t, albumBody(t, albumFixture(t))))
+		var invalid *InvalidMessageError
+		if !errors.Is(err, ErrInvalidMessage) || !errors.As(err, &invalid) || invalid.Reason != "log_id_location" {
+			t.Errorf("err = %v, want log_id_location", err)
+		}
+	})
+
+	cases := map[string]func(map[string]any){
+		"attachment_json":      func(a map[string]any) { a["wl"] = "bad" },
+		"photo_count":          func(a map[string]any) { a["imageUrls"] = []string{"https://talk.kakaocdn.net/only-one"} },
+		"array_length":         func(a map[string]any) { a["wl"] = []int{64} },
+		"caption":              func(a map[string]any) { a["cmtl"] = []string{"bad\x00caption", ""} },
+		"dimensions":           func(a map[string]any) { a["wl"] = []int{0, 64} },
+		"key":                  func(a map[string]any) { a["kl"] = []string{"", "k2"} },
+		"size":                 func(a map[string]any) { a["sl"] = []int64{MaxImageBytes + 1, 141} },
+		"checksum_length_64":   func(a map[string]any) { a["csl"] = []string{strings.Repeat("A", 64), ""} },
+		"checksum_length_long": func(a map[string]any) { a["csl"] = []string{strings.Repeat("A", 200), ""} },
+		"checksum_hex":         func(a map[string]any) { a["csl"] = []string{strings.Repeat("Z", 40), ""} },
+		"media_type":           func(a map[string]any) { a["mtl"] = []string{"image/heic", "image/png"} },
+		"url_host": func(a map[string]any) {
+			a["imageUrls"] = []string{"https://elsewhere.example/p", "https://talk.kakaocdn.net/p"}
+		},
+		"url_scheme": func(a map[string]any) {
+			a["imageUrls"] = []string{"http://talk.kakaocdn.net/p", "https://talk.kakaocdn.net/p"}
+		},
+		"thumbnail_url_missing": func(a map[string]any) { a["thumbnailUrls"] = []string{"", "https://talk.kakaocdn.net/t"} },
+		"album_size": func(a map[string]any) {
+			n := 5
+			a["kl"] = []string{"k1", "k2", "k3", "k4", "k5"}
+			a["wl"] = []int{64, 64, 64, 64, 64}
+			a["hl"] = []int{64, 64, 64, 64, 64}
+			a["mtl"] = []string{"image/png", "image/png", "image/png", "image/png", "image/png"}
+			a["sl"] = []int64{MaxImageBytes, MaxImageBytes, MaxImageBytes, MaxImageBytes, 1}
+			urls := make([]string, n)
+			for i := range n {
+				urls[i] = "https://talk.kakaocdn.net/synthetic"
+			}
+			a["imageUrls"] = urls
+			a["thumbnailUrls"] = urls
+			delete(a, "csl")
+			delete(a, "cmtl")
+		},
+	}
+	for reason, mutate := range cases {
+		t.Run(reason, func(t *testing.T) {
+			a := albumFixture(t)
+			mutate(a)
+			checkReason(t, albumBody(t, a), reason)
+		})
 	}
 }
 

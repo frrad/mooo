@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"net/http"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/frrad/mooo/internal/protocol/chatlog"
 	"github.com/frrad/mooo/internal/protocol/messagetype"
@@ -35,13 +34,19 @@ func (MultiPhotoMessage) String() string     { return "MultiPhotoMessage{<redact
 func (m MultiPhotoMessage) GoString() string { return m.String() }
 
 func DecodeMultiPhotoMessage(env chatlog.Envelope) (MultiPhotoMessage, error) {
-	if env.Type != messagetype.MultiPhoto || !env.LogIDInChatLog {
-		return MultiPhotoMessage{}, ErrInvalidMessage
+	if env.Type != messagetype.MultiPhoto {
+		return MultiPhotoMessage{}, invalidMessage("type")
+	}
+	if !env.LogIDInChatLog {
+		return MultiPhotoMessage{}, invalidMessage("log_id_location")
 	}
 	log := env.Log
 	value, err := log.LookupErr("attachment")
-	if err != nil || value.Type != bson.TypeString {
-		return MultiPhotoMessage{}, ErrInvalidMessage
+	switch {
+	case err != nil:
+		return MultiPhotoMessage{}, invalidMessage("attachment_missing")
+	case value.Type != bson.TypeString:
+		return MultiPhotoMessage{}, invalidMessage("attachment_type")
 	}
 	var a struct {
 		Comments   []string `json:"cmtl"`
@@ -56,17 +61,20 @@ func DecodeMultiPhotoMessage(env chatlog.Envelope) (MultiPhotoMessage, error) {
 		ExpiresAt  int64    `json:"expire"`
 	}
 	if strictjson.Unmarshal([]byte(value.StringValue()), &a, albumJSON) != nil {
-		return MultiPhotoMessage{}, ErrInvalidMessage
+		return MultiPhotoMessage{}, invalidMessage("attachment_json")
 	}
 	n := len(a.URLs)
-	if n < 2 || n > MaxAlbumPhotos || len(a.Keys) != n || len(a.Widths) != n || len(a.Heights) != n || len(a.Sizes) != n || a.Checksums != nil && len(a.Checksums) != n || len(a.MIMEs) != n || len(a.Thumbnails) != n || a.Comments != nil && len(a.Comments) != n {
-		return MultiPhotoMessage{}, ErrInvalidMessage
+	if n < 2 || n > MaxAlbumPhotos {
+		return MultiPhotoMessage{}, invalidMessage("photo_count")
+	}
+	if len(a.Keys) != n || len(a.Widths) != n || len(a.Heights) != n || len(a.Sizes) != n || a.Checksums != nil && len(a.Checksums) != n || len(a.MIMEs) != n || len(a.Thumbnails) != n || a.Comments != nil && len(a.Comments) != n {
+		return MultiPhotoMessage{}, invalidMessage("array_length")
 	}
 	photos := make([]PhotoAttachment, n)
 	comments := make([]string, n)
 	for i, c := range a.Comments {
-		if len(c) > 16<<10 || !utf8.ValidString(c) || strings.ContainsRune(c, 0) {
-			return MultiPhotoMessage{}, ErrInvalidMessage
+		if !ValidCaption(c) {
+			return MultiPhotoMessage{}, invalidMessage("caption")
 		}
 		comments[i] = c
 	}
@@ -78,19 +86,31 @@ func DecodeMultiPhotoMessage(env chatlog.Envelope) (MultiPhotoMessage, error) {
 		if a.Checksums != nil {
 			p.Checksum = a.Checksums[i]
 		}
-		if !validAlbumPhotoDimensions(int(p.Width), int(p.Height)) {
+		switch {
+		case !validAlbumPhotoDimensions(int(p.Width), int(p.Height)):
 			return MultiPhotoMessage{}, invalidMessage("dimensions")
+		case p.Key == "" || len(p.Key) > 512:
+			return MultiPhotoMessage{}, invalidMessage("key")
+		case p.Size <= 0 || p.Size > MaxImageBytes:
+			return MultiPhotoMessage{}, invalidMessage("size")
+		case p.Checksum != "" && len(p.Checksum) != 40:
+			return MultiPhotoMessage{}, invalidMessage(checksumLengthReason(len(p.Checksum)))
+		case photoFormat(p.MediaType) == "":
+			return MultiPhotoMessage{}, invalidMessage("media_type")
 		}
-		if p.Key == "" || len(p.Key) > 512 || p.Size <= 0 || p.Size > MaxImageBytes || p.Checksum != "" && len(p.Checksum) != 40 || photoFormat(p.MediaType) == "" || validateDownloadURL(p.URL) != nil || validateDownloadURL(p.ThumbnailURL) != nil {
-			return MultiPhotoMessage{}, ErrInvalidMessage
+		if problem := downloadURLProblem(p.URL); problem != "" {
+			return MultiPhotoMessage{}, invalidMessage("url_" + problem)
+		}
+		if problem := downloadURLProblem(p.ThumbnailURL); problem != "" {
+			return MultiPhotoMessage{}, invalidMessage("thumbnail_url_" + problem)
 		}
 		if _, err := hex.DecodeString(p.Checksum); err != nil {
-			return MultiPhotoMessage{}, ErrInvalidMessage
+			return MultiPhotoMessage{}, invalidMessage("checksum_hex")
 		}
 		p.Checksum = strings.ToUpper(p.Checksum)
 		total += p.Size
 		if total > MaxAlbumBytes {
-			return MultiPhotoMessage{}, ErrInvalidMessage
+			return MultiPhotoMessage{}, invalidMessage("album_size")
 		}
 		photos[i] = p
 	}
