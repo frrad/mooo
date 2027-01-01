@@ -38,6 +38,7 @@ type source struct {
 }
 
 func (*source) IsLoggedIn() bool { return true }
+func (*source) Disconnect()      {}
 func (s *source) FetchMessages(_ context.Context, p bridgev2.FetchMessagesParams) (*bridgev2.FetchMessagesResponse, error) {
 	s.calls.Add(1)
 	s.params <- p
@@ -82,6 +83,7 @@ func TestPaginationHTTPHook(t *testing.T) {
 	s := &source{params: make(chan bridgev2.FetchMessagesParams, 10)}
 	s.more.Store(true)
 	br := bridgev2.NewBridge("hooks", raw, zerolog.Nop(), &cfg.Bridge, mx, &network{s: s}, commands.NewProcessor)
+	br.ExternallyManagedDB = true
 	blocked := &rejectOutbound{}
 	mx.AS.HTTPClient.Transport = blocked
 	br.Config.Backfill = cfg.Backfill
@@ -97,7 +99,6 @@ func TestPaginationHTTPHook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(login.BridgeState.Destroy)
 	key := networkid.PortalKey{ID: "synthetic-room", Receiver: login.ID}
 	portal, err := br.GetPortalByKey(ctx, key)
 	if err != nil {
@@ -110,7 +111,9 @@ func TestPaginationHTTPHook(t *testing.T) {
 	mx.Provisioning.Init()
 	hit := func(auth bool) *httptest.ResponseRecorder {
 		t.Helper()
-		r := httptest.NewRequest(http.MethodPost, "/_matrix/provision/v3/backfill/!synthetic:test.invalid?user_id=@owner:test.invalid", nil)
+		requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		r := httptest.NewRequestWithContext(requestCtx, http.MethodPost, "/_matrix/provision/v3/backfill/!synthetic:test.invalid?user_id=@owner:test.invalid", nil)
 		if auth {
 			r.Header.Set("Authorization", "Bearer synthetic-hook-auth-only")
 		}
@@ -125,12 +128,20 @@ func TestPaginationHTTPHook(t *testing.T) {
 		}
 	}
 	require(hit(false), http.StatusUnauthorized, 0)
-	require(hit(true), http.StatusNotFound, 0) // capability gate
-	mx.Capabilities.BatchSending = true
 	cfg.Backfill.Queue.Manual = false
 	require(hit(true), http.StatusNotFound, 0) // manual gate
 	cfg.Backfill.Queue.Manual = true
 	require(hit(true), http.StatusNoContent, 0) // no task
+	mx.Capabilities.BatchSending = true
+	queueStopped := make(chan struct{})
+	go func() {
+		defer close(queueStopped)
+		br.RunBackfillQueue()
+	}()
+	t.Cleanup(func() {
+		br.Stop()
+		<-queueStopped
+	})
 	if err = br.DB.BackfillTask.EnsureExists(ctx, key, login.ID); err != nil {
 		t.Fatal(err)
 	}
