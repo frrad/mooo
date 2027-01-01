@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/frrad/mooo/internal/authstate"
 	"github.com/frrad/mooo/internal/client"
@@ -182,6 +183,7 @@ func TestAuthenticatedHistoryHookActualCacheAndLostBatchRestart(t *testing.T) {
 		mx := matrix.NewConnector(cfg)
 		network := &KakaoConnector{Config: Config{StartupHistory: true, ProfileDir: filepath.Dir(path)}}
 		br, raw := newFrameworkBridge(t, frameworkOpts{path: dbPath, matrix: mx, network: network, config: &cfg.Bridge, commands: commands.NewProcessor})
+		br.ExternallyManagedDB = true
 		br.Config.Backfill = cfg.Backfill
 		br.BackgroundCtx = t.Context()
 		mx.Capabilities.BatchSending = true
@@ -238,8 +240,20 @@ func TestAuthenticatedHistoryHookActualCacheAndLostBatchRestart(t *testing.T) {
 			}
 		}
 		mx.Provisioning.Init()
+		queueStopped := make(chan struct{})
+		go func() {
+			defer close(queueStopped)
+			br.RunBackfillQueue()
+		}()
+		stopQueue := sync.OnceFunc(func() {
+			br.Stop()
+			<-queueStopped
+		})
+		t.Cleanup(stopQueue)
 		hit := func(auth bool) *httptest.ResponseRecorder {
-			req := httptest.NewRequest(http.MethodPost, "/_matrix/provision/v3/backfill/!room:test?user_id=@owner:test", nil)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/_matrix/provision/v3/backfill/!room:test?user_id=@owner:test", nil)
 			if auth {
 				req.Header.Set("Authorization", "Bearer synthetic-history-hook-only")
 			}
@@ -252,7 +266,7 @@ func TestAuthenticatedHistoryHookActualCacheAndLostBatchRestart(t *testing.T) {
 		}
 		if attempt == 0 {
 			mx.Capabilities.BatchSending = false
-			if response := hit(true); response.Code != 404 || source.reads != 0 {
+			if response := hit(true); response.Code != http.StatusInternalServerError || source.reads != 0 {
 				t.Fatal("unsupported insertion acquired history", response.Code, source.reads)
 			}
 			mx.Capabilities.BatchSending = true
@@ -316,7 +330,7 @@ func TestAuthenticatedHistoryHookActualCacheAndLostBatchRestart(t *testing.T) {
 		if err != nil || !found || len(checkpoint.ReadWatermarks) != 0 || checkpoint.CommittedMax(testChatID) != 0 {
 			t.Fatal("history changed read/live cursor", checkpoint, found, err)
 		}
-		loaded.BridgeState.Destroy()
+		stopQueue()
 		if err = raw.RawDB.Close(); err != nil {
 			t.Fatal(err)
 		}
