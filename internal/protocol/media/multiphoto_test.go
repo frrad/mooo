@@ -291,19 +291,23 @@ func TestDecodeMultiPhotoMessageReportsReason(t *testing.T) {
 	})
 
 	cases := map[string]func(map[string]any){
-		"attachment_json":       func(a map[string]any) { a["wl"] = "bad" },
-		"photo_count":           func(a map[string]any) { a["imageUrls"] = []string{"https://talk.kakaocdn.net/only-one"} },
-		"array_length":          func(a map[string]any) { a["wl"] = []int{64} },
-		"caption":               func(a map[string]any) { a["cmtl"] = []string{"bad\x00caption", ""} },
-		"dimensions":            func(a map[string]any) { a["wl"] = []int{0, 64} },
-		"key":                   func(a map[string]any) { a["kl"] = []string{"", "k2"} },
-		"size":                  func(a map[string]any) { a["sl"] = []int64{MaxImageBytes + 1, 141} },
-		"checksum_length_64":    func(a map[string]any) { a["csl"] = []string{strings.Repeat("A", 64), ""} },
-		"checksum_length_long":  func(a map[string]any) { a["csl"] = []string{strings.Repeat("A", 200), ""} },
-		"checksum_hex":          func(a map[string]any) { a["csl"] = []string{strings.Repeat("Z", 40), ""} },
-		"media_type":            func(a map[string]any) { a["mtl"] = []string{"image/heic", "image/png"} },
-		"url_host":              func(a map[string]any) { a["imageUrls"] = []string{"https://elsewhere.example/p", "https://talk.kakaocdn.net/p"} },
-		"url_scheme":            func(a map[string]any) { a["imageUrls"] = []string{"http://talk.kakaocdn.net/p", "https://talk.kakaocdn.net/p"} },
+		"attachment_json":      func(a map[string]any) { a["wl"] = "bad" },
+		"photo_count":          func(a map[string]any) { a["imageUrls"] = []string{"https://talk.kakaocdn.net/only-one"} },
+		"array_length":         func(a map[string]any) { a["wl"] = []int{64} },
+		"caption":              func(a map[string]any) { a["cmtl"] = []string{"bad\x00caption", ""} },
+		"dimensions":           func(a map[string]any) { a["wl"] = []int{0, 64} },
+		"key":                  func(a map[string]any) { a["kl"] = []string{"", "k2"} },
+		"size":                 func(a map[string]any) { a["sl"] = []int64{MaxImageBytes + 1, 141} },
+		"checksum_length_64":   func(a map[string]any) { a["csl"] = []string{strings.Repeat("A", 64), ""} },
+		"checksum_length_long": func(a map[string]any) { a["csl"] = []string{strings.Repeat("A", 200), ""} },
+		"checksum_hex":         func(a map[string]any) { a["csl"] = []string{strings.Repeat("Z", 40), ""} },
+		"media_type":           func(a map[string]any) { a["mtl"] = []string{"image/heic", "image/png"} },
+		"url_host": func(a map[string]any) {
+			a["imageUrls"] = []string{"https://elsewhere.example/p", "https://talk.kakaocdn.net/p"}
+		},
+		"url_scheme": func(a map[string]any) {
+			a["imageUrls"] = []string{"http://talk.kakaocdn.net/p", "https://talk.kakaocdn.net/p"}
+		},
 		"thumbnail_url_missing": func(a map[string]any) { a["thumbnailUrls"] = []string{"", "https://talk.kakaocdn.net/t"} },
 		"album_size": func(a map[string]any) {
 			n := 5
