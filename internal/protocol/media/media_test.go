@@ -516,4 +516,8 @@ func TestGIFPhotoDecodesAndDownloads(t *testing.T) {
 	if _, err := DownloadPhoto(t.Context(), serve(data), mislabeled); !errors.Is(err, ErrUnsupportedImage) {
 		t.Fatalf("GIF labeled JPEG err = %v", err)
 	}
+	// Outbound uploads remain JPEG/PNG only even though inbound GIFs are accepted.
+	if _, err := PrepareImage(data); !errors.Is(err, ErrUnsupportedImage) {
+		t.Fatalf("PrepareImage(GIF) err = %v, want ErrUnsupportedImage", err)
+	}
 }
