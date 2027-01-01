@@ -20,8 +20,8 @@ func gapPacket(t *testing.T, outer bson.D, log bson.D) loco.Packet {
 	return loco.Packet{Header: loco.Header{Method: "MSG"}, Body: body}
 }
 func TestDecodeForDeliveryRetainsMalformedContentIdentity(t *testing.T) {
-	reasons := map[int32]string{1: GapReasonUndiagnosed, 2: "attachment_json", messagetype.Reply: GapReasonUndiagnosed}
-	for _, typ := range []int32{1, 2, messagetype.Reply} {
+	reasons := map[int32]string{1: GapReasonUndiagnosed, 2: "attachment_json", messagetype.Reply: GapReasonUndiagnosed, messagetype.MultiPhoto: "attachment_json"}
+	for _, typ := range []int32{1, 2, messagetype.Reply, messagetype.MultiPhoto} {
 		p := gapPacket(t, bson.D{{Key: "chatId", Value: int64(42)}}, bson.D{{Key: "logId", Value: int64(100)}, {Key: "type", Value: typ}, {Key: "authorId", Value: int64(200)}, {Key: "sendAt", Value: int64(300)}, {Key: "attachment", Value: "{private malformed"}})
 		if _, e := Decode(p); !errors.Is(e, ErrMalformedEvent) {
 			t.Fatalf("strict parse=%v", e)
